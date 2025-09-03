@@ -8,7 +8,7 @@
 flowchart LR
     A[车道面.json] --> C[数据合并]
     B[车道线.json] --> C
-    C --> D[merge_json_to_mbtiles.py]
+    C --> D[merge_json_to_geojson.py]
     D --> E[hefei_map.geojson]
     E --> F[tippecanoe转换]
     F --> G[hefei_map.mbtiles]

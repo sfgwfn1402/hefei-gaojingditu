@@ -18,7 +18,7 @@ hefei-gaojingditu/
 │       ├── hefei_map.mbtiles      # 生成的瓦片文件
 │       └── merged_output.*        # 中间处理文件
 ├── scripts/                 # 脚本目录
-│   ├── merge_json_to_mbtiles.py   # 数据处理脚本
+│   ├── merge_json_to_geojson.py   # 数据处理脚本
 │   ├── convert_to_mbtiles.sh      # 瓦片转换脚本
 │   └── serve_map.py               # HTTP服务器
 ├── web/                     # 前端文件
@@ -93,7 +93,7 @@ chmod +x *.sh scripts/*.sh
 
 2. **数据合并**
    ```bash
-   python3 scripts/merge_json_to_mbtiles.py
+   python3 scripts/merge_json_to_geojson.py
    ```
    - 将多个JSON文件合并为单个GeoJSON
    - 输出: `data/processed/merged_output.geojson`

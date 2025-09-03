@@ -145,7 +145,7 @@ graph TB
 使用Python脚本将多个JSON文件合并为单个GeoJSON文件：
 
 ```
-# merge_json_to_mbtiles.py
+# merge_json_to_geojson.py
 # 1. 读取车道面.json和车道线.json
 # 2. 验证数据格式和坐标系
 # 3. 合并要素到统一的GeoJSON结构
@@ -154,7 +154,7 @@ graph TB
 
 **执行命令：**
 ```bash
-python3 merge_json_to_mbtiles.py
+python3 merge_json_to_geojson.py
 ```
 
 #### 2.2 数据属性
@@ -497,7 +497,7 @@ hefei-gaojingditu/
 │       ├── hefei_map.mbtiles      # 生成的瓦片文件
 │       └── merged_output.*        # 中间处理文件
 ├── scripts/                 # 脚本目录
-│   ├── merge_json_to_mbtiles.py   # 数据处理脚本
+│   ├── merge_json_to_geojson.py    # 数据处理脚本
 │   ├── convert_to_mbtiles.sh      # 瓦片转换脚本
 │   └── serve_map.py               # HTTP服务器
 ├── web/                     # 前端文件

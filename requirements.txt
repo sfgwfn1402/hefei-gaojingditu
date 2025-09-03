@@ -1,2 +1,7 @@
-tippecanoe>=2.0
-python>=3.8
+# 合肥高精地图数据可视化系统依赖包
+# 注意：tippecanoe需要通过系统包管理器安装
+# macOS: brew install tippecanoe
+# Ubuntu: sudo apt-get install tippecanoe
+
+# Python依赖（项目使用Python标准库，无需额外pip包）
+# Python >= 3.8

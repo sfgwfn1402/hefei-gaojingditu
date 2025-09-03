@@ -22,7 +22,7 @@
 
 ### 数据处理模块
 
-#### merge_json_to_mbtiles.py
+#### merge_json_to_geojson.py
 ```python
 # 主要功能
 - 读取原始JSON文件
@@ -326,7 +326,7 @@ logrotate /etc/logrotate.d/hefei-map
 ## 扩展开发
 
 ### 添加新数据源
-1. 修改 `scripts/merge_json_to_mbtiles.py`
+1. 修改 `scripts/merge_json_to_geojson.py`
 2. 添加新的文件读取逻辑
 3. 更新数据合并函数
 4. 重新生成瓦片

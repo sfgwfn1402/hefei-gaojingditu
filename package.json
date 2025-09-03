@@ -7,7 +7,7 @@
     "start": "./start.sh",
     "dev": "python3 scripts/serve_map.py",
     "process-data": "./process-data.sh",
-    "merge-data": "python3 scripts/merge_json_to_mbtiles.py",
+    "merge-data": "python3 scripts/merge_json_to_geojson.py",
     "generate-tiles": "./scripts/convert_to_mbtiles.sh",
     "setup": "chmod +x *.sh scripts/*.sh",
     "clean": "rm -rf data/processed/* temp/",

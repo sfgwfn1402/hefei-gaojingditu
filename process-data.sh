@@ -22,7 +22,7 @@ fi
 
 # 运行Python数据处理脚本
 echo "合并JSON文件..."
-python3 scripts/merge_json_to_mbtiles.py
+python3 scripts/merge_json_to_geojson.py
 
 if [ $? -ne 0 ]; then
     echo "数据处理失败"

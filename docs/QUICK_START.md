@@ -47,7 +47,7 @@ hefei-gaojingditu/
 │       ├── hefei_map.geojson  # 合并后数据 (14MB)
 │       └── hefei_map.mbtiles  # 瓦片文件 (148KB)
 ├── 📁 scripts/                 # 脚本目录
-│   ├── merge_json_to_mbtiles.py   # 数据处理脚本
+│   ├── merge_json_to_geojson.py   # 数据处理脚本
 │   ├── convert_to_mbtiles.sh      # 瓦片转换脚本
 │   └── serve_map.py               # HTTP服务器
 ├── 📁 web/                     # 前端文件
@@ -121,7 +121,7 @@ A: 输出：MBTiles瓦片格式
 ```
 车道面.json + 车道线.json
           ↓
-    merge_json_to_mbtiles.py
+    merge_json_to_geojson.py
           ↓
     hefei_map.geojson
           ↓
