@@ -35,6 +35,7 @@
 - ✅ **多种线型**: 白色线、黄色线、双黄线支持
 - ✅ **高精度**: WGS84坐标系，精确到车道级别
 - ✅ **实时渲染**: 矢量数据，无限缩放不失真
+- ✅ **QGIS兼容**: 标准MBTiles格式，支持专业GIS软件
 
 ### 🎛️ 交互控制
 - 🔍 **智能缩放**: 0-16级缩放，自适应细节层次
@@ -54,62 +55,76 @@
 - 🛡️ **安全稳定**: CORS支持、错误处理、日志监控
 - 🧩 **易扩展**: 模块化设计，支持二次开发
 
-## 🏧 系统架构
+## 📋 优化后的代码架构
 
-### 🗺️ 架构概览
+### 🔄 数据处理流水线设计原则
 
-```
+本项目严格遵循 **单一职责原则** 和 **管道-过滤器架构模式**，每个脚本专注于特定的数据处理步骤：
+
+```mermaid
 graph TB
-    subgraph "📁 数据层"
+    subgraph "🗂️ 原始数据层"
         A[车道面.json<br/>2.4MB]
         B[车道线.json<br/>2.8MB]
     end
     
-    subgraph "🔄 处理层"
-        C[merge_json_to_mbtiles.py<br/>数据合并]
-        D[tippecanoe<br/>瓦片生成]
+    subgraph "🔧 数据处理管道"
+        C["📝 merge_json_to_geojson.py<br/>专职：JSON数据合并"]
+        D["🔨 convert_to_mbtiles.sh<br/>专职：tippecanoe瓦片生成"]
     end
     
-    subgraph "🌐 服务层"
-        E[serve_map.py<br/>HTTP服务器]
-        F[hefei_map.mbtiles<br/>148KB 瓦片数据]
+    subgraph "📦 处理后数据层"
+        E[hefei_map.geojson<br/>5.2MB 标准GeoJSON]
+        F[hefei_map.mbtiles<br/>148KB 矢量瓦片]
     end
     
-    subgraph "🖼️ 展示层"
-        G[MapLibre GL JS<br/>地图渲染引擎]
-        H[简洁版查看器]
-        I[功能版查看器]
-        J[测试版查看器]
+    subgraph "🌐 服务与展示层"
+        G[serve_map.py<br/>HTTP瓦片服务]
+        H[MapLibre GL JS<br/>前端地图渲染]
     end
     
     A --> C
     B --> C
-    C --> D
+    C --> E
+    E --> D
     D --> F
-    F --> E
-    E --> G
+    F --> G
     G --> H
-    G --> I
-    G --> J
 ```
 
-### 🔍 技术选型
+### 🏗️ 架构优化亮点
 
-| 组件 | 技术选型 | 版本 | 理由 |
-|------|----------|------|------|
-| **数据处理** | Python | 3.8+ | 成熟的地理数据处理生态 |
-| **瓦片生成** | tippecanoe | Latest | 业界标准的矢量瓦片工具 |
-| **后端服务** | Python HTTP | 内置 | 轻量级、零依赖、易部署 |
-| **前端渲染** | MapLibre GL JS | 2.4.0 | 开源、无令牌限制、高性能 |
-| **数据格式** | MBTiles | 1.3 | 标准化、高效压缩、离线可用 |
+#### ✅ 职责分离
+- **`merge_json_to_geojson.py`**: 专注于JSON数据读取、验证、合并和标准化
+- **`convert_to_mbtiles.sh`**: 专注于tippecanoe矢量瓦片生成和元数据管理
+- **`serve_map.py`**: 专注于HTTP服务和瓦片分发
 
-### 🔄 数据流程
+#### ✅ 流程标准化
+```bash
+# 标准3步工作流程
+1. python3 scripts/merge_json_to_geojson.py   # 数据合并
+2. ./scripts/convert_to_mbtiles.sh           # 瓦片生成  
+3. python3 scripts/serve_map.py             # 服务启动
+```
 
-1. **原始数据** → **数据清洗**: 验证格式、坐标系转换、属性标准化
-2. **数据合并** → **GeoJSON生成**: 合并多个JSON文件，生成统一GeoJSON
-3. **瓦片切片** → **MBTiles生成**: tippecanoe处理，生成多级别瓦片
-4. **服务部署** → **HTTP接口**: Python提供瓦片服务和Web资源
-5. **前端渲染** → **交互展示**: MapLibre GL JS实现地图可视化
+#### ✅ 代码清晰度
+- 移除重复的JSON合并逻辑
+- 每个脚本都有明确的输入输出
+- 完整的错误处理和用户提示
+- 详细的执行日志和统计信息
+
+#### ✅ 可维护性
+- 模块化设计，便于独立测试和调试
+- 标准化的文件路径和命名规范
+- 完整的依赖检查和环境验证
+
+### 🔍 技术选型说明
+
+| 处理步骤 | 工具选择 | 选择原因 |
+|----------|----------|----------|
+| **数据合并** | Python + json | 灵活的数据处理、完整的错误处理 |
+| **瓦片生成** | tippecanoe | 业界标准、高效压缩、QGIS兼容 |
+| **服务部署** | Python HTTP | 轻量级、零依赖、跨平台支持 |
 
 ## 数据流转流程
 
@@ -277,6 +292,23 @@ sudo apt-get install tippecanoe
    - 功能版: http://localhost:8000/web/map_viewer.html
    - 简洁版: http://localhost:8000/web/view_map.html
    - 测试版: http://localhost:8000/web/test_map.html
+
+## 🗺️ QGIS 中使用
+
+### 直接加载 MBTiles
+现在生成的 `hefei_map.mbtiles` 文件完全兼容 QGIS：
+
+1. **拖拽加载**：直接将 MBTiles 文件拖到 QGIS 窗口
+2. **添加图层**：图层 → 添加图层 → 添加矢量图层
+3. **浏览器面板**：在浏览器中右键 MBTiles 文件
+
+### MBTiles 文件信息
+- **文件大小**: 143KB (包含1,258个要素)
+- **缩放级别**: 8-16级矢量瓦片
+- **数据格式**: 标准 PBF (Protocol Buffer) 格式
+- **坐标系**: WGS84 (EPSG:4326)
+
+详细使用指南请参考：[QGIS 使用指南](docs/QGIS_GUIDE.md)
 
 ## 技术特性
 

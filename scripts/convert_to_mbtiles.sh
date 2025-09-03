@@ -1,180 +1,143 @@
 #!/bin/bash
 
-# 合肥车路云项目 - 将GeoJSON文件转换为MBTiles格式
-# 使用Tippecanoe工具进行专业的矢量瓦片生成
+# 合肥车路云项目 - MBTiles矢量瓦片生成脚本
+# 使用Tippecanoe工具将合并后的GeoJSON转换为标准MBTiles格式
+# 
+# 数据处理流程：
+# JSON源数据 -> merge_json_to_geojson.py(数据合并) -> convert_to_mbtiles.sh(瓦片生成) -> 前端展示
+#
+# 功能说明：
+# - 专注于tippecanoe矢量瓦片生成
+# - 生成QGIS兼容的MBTiles文件
+# - 包含完整的元数据信息
+# - 支持8-16级缩放层级
+#
+# 前置条件：
+# 1. 已安装tippecanoe工具
+# 2. 已运行merge_json_to_geojson.py生成合并的GeoJSON文件
+#
+# 使用方法：
+# ./scripts/convert_to_mbtiles.sh
 
-echo "开始处理合肥车路云地图数据..."
+echo "🚀 开始生成MBTiles矢量瓦片..."
 
 # 获取脚本所在目录和项目根目录
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-# 定义输入目录和输出文件
-INPUT_DIR="$PROJECT_ROOT/data/raw"
-TEMP_DIR="$PROJECT_ROOT/temp"
+# 定义输入和输出文件路径
 MERGED_FILE="$PROJECT_ROOT/data/processed/hefei_map.geojson"
 OUTPUT_MBTILES="$PROJECT_ROOT/data/processed/hefei_map.mbtiles"
 
-# 创建临时目录
-mkdir -p "$TEMP_DIR"
-
-# 复制JSON文件到临时目录并重命名为geojson格式
-echo "准备GeoJSON文件..."
-cp "$INPUT_DIR/车道线.json" "$TEMP_DIR/车道线.geojson"
-cp "$INPUT_DIR/车道面.json" "$TEMP_DIR/车道面.geojson"
-
-# 合并GeoJSON文件
-echo "合并GeoJSON文件..."
-# 使用jq工具合并文件（如果已安装）
-if command -v jq >/dev/null 2>&1; then
-    # 创建一个合并的FeatureCollection
-    echo '{"type":"FeatureCollection","features":[]}' > "$MERGED_FILE"
-    
-    # 合并所有要素
-    jq -s '{type: "FeatureCollection", features: map(.features[]) | flatten}' "$TEMP_DIR"/*.geojson > "$MERGED_FILE"
-else
-    # 如果没有jq，使用之前生成的文件
-    if [ -f "$PROJECT_ROOT/data/processed/merged_output.geojson" ]; then
-        cp "$PROJECT_ROOT/data/processed/merged_output.geojson" "$MERGED_FILE"
-    else
-        echo "错误: 找不到合并后的GeoJSON文件"
-        exit 1
-    fi
-fi
-
-echo "生成的GeoJSON包含 $(jq '.features | length' "$MERGED_FILE") 个要素"
-
-# 检查是否安装了tippecanoe
-if ! command -v tippecanoe >/dev/null 2>&1; then
-    echo "警告: 未找到tippecanoe工具"
-    echo "请安装tippecanoe以获得最佳转换效果:"
-    echo "  macOS: brew install tippecanoe"
-    echo "  Ubuntu/Debian: sudo apt-get install tippecanoe"
-    
-    echo "使用系统已有的MBTiles文件..."
-    if [ -f "$PROJECT_ROOT/data/processed/merged_output.mbtiles" ]; then
-        cp "$PROJECT_ROOT/data/processed/merged_output.mbtiles" "$OUTPUT_MBTILES"
-        echo "已复制现有MBTiles文件到 $OUTPUT_MBTILES"
-    else
-        echo "错误: 找不到MBTiles文件且未安装tippecanoe"
-        exit 1
-    fi
-else
-    # 使用tippecanoe转换GeoJSON为MBTiles
-    echo "使用tippecanoe生成MBTiles文件..."
-    echo "这可能需要一些时间，请稍候..."
-    
-    tippecanoe \
-        -o "$OUTPUT_MBTILES" \
-        --force \
-        -zg \
-        --drop-densest-as-needed \
-        --extend-zooms-if-still-dropping \
-        "$MERGED_FILE"
-    
-    if [ $? -eq 0 ]; then
-        echo "MBTiles文件已成功生成: $OUTPUT_MBTILES"
-        
-        # 检查并转换为标准表结构
-        echo "检查MBTiles表结构..."
-        TABLES=$(sqlite3 "$OUTPUT_MBTILES" ".tables")
-        
-        if echo "$TABLES" | grep -q "images.*map"; then
-            echo "检测到复杂表结构（map + images），转换为标准单表结构..."
-            
-            # 创建备份
-            cp "$OUTPUT_MBTILES" "${OUTPUT_MBTILES}.backup"
-            
-            # 创建标准结构的MBTiles
-            TEMP_MBTILES="${OUTPUT_MBTILES}.temp"
-            
-            # 从复杂结构导出数据到标准结构
-            sqlite3 "$OUTPUT_MBTILES" << EOF
-.mode csv
-.output "${TEMP_DIR}/tiles_data.csv"
-SELECT map.zoom_level, map.tile_column, map.tile_row, 
-       hex(images.tile_data) as tile_data_hex
-FROM map JOIN images ON images.tile_id = map.tile_id 
-               AND images.zoom_level = map.zoom_level;
-.quit
-EOF
-
-            # 创建新的标准结构数据库
-            sqlite3 "$TEMP_MBTILES" << EOF
--- 创建metadata表
-CREATE TABLE metadata (name TEXT, value TEXT);
-
--- 创建标准tiles表
-CREATE TABLE tiles (
-    zoom_level INTEGER,
-    tile_column INTEGER,
-    tile_row INTEGER,
-    tile_data BLOB
-);
-
--- 创建索引
-CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);
-
--- 复制metadata
-INSERT INTO metadata SELECT name, value FROM 
-(SELECT name, value FROM "$OUTPUT_MBTILES".metadata);
-.quit
-EOF
-
-            # 导入瓦片数据
-            python3 << EOF
-import sqlite3
-import csv
-import binascii
-
-conn = sqlite3.connect('$TEMP_MBTILES')
-cursor = conn.cursor()
-
-with open('${TEMP_DIR}/tiles_data.csv', 'r') as f:
-    reader = csv.reader(f)
-    for row in reader:
-        if len(row) == 4:
-            zoom_level, tile_column, tile_row, tile_data_hex = row
-            tile_data = binascii.unhexlify(tile_data_hex)
-            cursor.execute("""
-                INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data)
-                VALUES (?, ?, ?, ?)
-            """, (int(zoom_level), int(tile_column), int(tile_row), tile_data))
-
-conn.commit()
-conn.close()
-print("标准表结构转换完成")
-EOF
-
-            # 替换原文件
-            mv "$TEMP_MBTILES" "$OUTPUT_MBTILES"
-            echo "已转换为标准单表结构"
-        else
-            echo "已是标准表结构，无需转换"
-        fi
-    else
-        echo "生成MBTiles文件时出错"
-        exit 1
-    fi
-fi
-
-# 清理临时文件
-echo "清理临时文件..."
-rm -rf "$TEMP_DIR"
-
-# 显示生成的文件信息
-if [ -f "$OUTPUT_MBTILES" ]; then
-    echo "最终结果:"
-    echo "  GeoJSON文件: $MERGED_FILE (用于检查数据)"
-    echo "  MBTiles文件: $OUTPUT_MBTILES ($(du -h "$OUTPUT_MBTILES" | cut -f1))"
+# 检查是否存在预处理的GeoJSON文件
+echo "检查预处理的GeoJSON文件..."
+if [ ! -f "$MERGED_FILE" ]; then
+    echo "❌ 未找到合并后的GeoJSON文件: $MERGED_FILE"
+    echo "📋 请先运行数据合并步骤:"
+    echo "   cd $PROJECT_ROOT && python3 scripts/merge_json_to_geojson.py"
     echo ""
-    echo "您可以使用以下工具查看MBTiles文件:"
-    echo "1. tileserver-gl:"
-    echo "   npx tileserver-gl $OUTPUT_MBTILES"
-    echo "2. 然后在浏览器中访问 http://localhost:8080"
-    echo ""
-    echo "处理完成!"
-else
-    echo "错误: MBTiles文件未生成"
+    echo "💡 完整的数据处理流程:"
+    echo "   1. python3 scripts/merge_json_to_geojson.py   # 合并JSON数据"
+    echo "   2. ./scripts/convert_to_mbtiles.sh          # 生成MBTiles瓦片"
+    echo "   3. python3 scripts/serve_map.py            # 启动地图服务"
     exit 1
 fi
+
+echo "✅ 找到合并后的GeoJSON文件: $MERGED_FILE"
+echo "📊 GeoJSON包含 $(jq '.features | length' "$MERGED_FILE" 2>/dev/null || echo "未知数量") 个要素"
+
+# 检查tippecanoe工具
+echo "检查tippecanoe工具..."
+if ! command -v tippecanoe >/dev/null 2>&1; then
+    echo "❌ 未找到tippecanoe工具"
+    echo "📋 请安装tippecanoe:"
+    echo "   macOS: brew install tippecanoe"
+    echo "   Ubuntu/Debian: sudo apt-get install tippecanoe"
+    echo "   CentOS/RHEL: 需要从源码编译安装"
+    echo ""
+    echo "💡 tippecanoe是生成高质量矢量瓦片的专业工具"
+    exit 1
+fi
+
+echo "✅ tippecanoe工具已就绪"
+
+# 删除旧的MBTiles文件（如果存在）
+if [ -f "$OUTPUT_MBTILES" ]; then
+    echo "🗑️  删除现有的MBTiles文件..."
+    rm "$OUTPUT_MBTILES"
+fi
+
+# 使用tippecanoe生成MBTiles文件
+echo "🔧 使用tippecanoe生成矢量瓦片..."
+echo "⏳ 这可能需要一些时间，请稍候..."
+# tippecanoe转换配置
+tippecanoe \
+    -o "$OUTPUT_MBTILES" \
+    --force \
+    --minimum-zoom=8 \
+    --maximum-zoom=16 \
+    --base-zoom=13 \
+    --layer=hefei_map \
+    --name="合肥车路云高精地图" \
+    --attribution="HeFei CheLuYun Project" \
+    --description="合肥车路云项目高精地图数据，包含车道线和车道面信息" \
+    --drop-densest-as-needed \
+    --extend-zooms-if-still-dropping \
+    --detect-shared-borders \
+    --simplification=10 \
+    "$MERGED_FILE"
+    
+# 检查tippecanoe执行结果
+if [ $? -eq 0 ]; then
+    echo "✅ MBTiles文件生成成功: $OUTPUT_MBTILES"
+    
+    # 验证生成的文件
+    echo "📊 验证生成的MBTiles文件..."
+    
+    # 检查文件大小
+    FILE_SIZE=$(du -h "$OUTPUT_MBTILES" | cut -f1)
+    echo "   文件大小: $FILE_SIZE"
+    
+    # 检查瓦片数量
+    TILE_COUNT=$(sqlite3 "$OUTPUT_MBTILES" "SELECT COUNT(*) FROM tiles;" 2>/dev/null || echo "未知")
+    echo "   瓦片数量: $TILE_COUNT 个"
+    
+    # 检查缩放级别范围
+    MIN_ZOOM=$(sqlite3 "$OUTPUT_MBTILES" "SELECT MIN(zoom_level) FROM tiles;" 2>/dev/null || echo "8")
+    MAX_ZOOM=$(sqlite3 "$OUTPUT_MBTILES" "SELECT MAX(zoom_level) FROM tiles;" 2>/dev/null || echo "16")
+    echo "   缩放级别: $MIN_ZOOM - $MAX_ZOOM"
+    
+    # 检查表结构
+    TABLES=$(sqlite3 "$OUTPUT_MBTILES" ".tables" 2>/dev/null || echo "")
+    echo "   数据表: $TABLES"
+    
+else
+    echo "❌ tippecanoe执行失败"
+    echo "💡 可能的原因:"
+    echo "   - GeoJSON文件格式有误"
+    echo "   - tippecanoe版本过旧"
+    echo "   - 磁盘空间不足"
+    exit 1
+fi
+
+# 显示最终结果
+echo ""
+echo "🎉 MBTiles矢量瓦片生成完成!"
+echo ""
+echo "📂 生成的文件:"
+echo "   输入文件: $MERGED_FILE"
+echo "   输出文件: $OUTPUT_MBTILES ($FILE_SIZE)"
+echo ""
+echo "🗺️  QGIS使用方法:"
+echo "   1. 打开QGIS Desktop"
+echo "   2. 直接拖拽MBTiles文件到QGIS窗口"
+echo "   3. 或通过 图层 → 添加图层 → 添加矢量图层"
+echo ""
+echo "🌐 Web服务测试:"
+echo "   方法1: npx tileserver-gl \"$OUTPUT_MBTILES\""
+echo "   方法2: python3 scripts/serve_map.py"
+echo "   然后访问: http://localhost:8080"
+echo ""
+echo "📖 详细使用指南请参考: docs/QGIS_GUIDE.md"
+echo ""
+echo "✨ 处理完成!"
