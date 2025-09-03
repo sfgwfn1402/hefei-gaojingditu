@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hefei-gaojingditu"
+version = "1.0.0"
+description = "合肥高精地图数据可视化系统"
+authors = [{ name = "wanji", email = "wanji@example.com" }]
+license = { text = "MIT" }
+readme = "README.md"
+requires-python = ">=3.8"
+keywords = ["地图可视化", "高精地图", "MapLibre GL JS", "瓦片地图", "合肥"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+]
+
+[project.urls]
+Repository = "https://github.com/wanji/hefei-gaojingditu"
+Documentation = "https://github.com/wanji/hefei-gaojingditu/blob/main/README.md"
+
+[project.scripts]
+hefei-merge-data = "scripts.merge_json_to_geojson:main"
+hefei-serve-map = "scripts.serve_map:main"
+
+[tool.setuptools]
+package-dir = { "" = "." }
+packages = ["scripts"]
+
+[tool.setuptools.package-data]
+"*" = ["*.py", "*.sh", "*.json", "*.html", "*.md"]
+
+[tool.black]
+line-length = 88
+target-version = ['py38']
+include = '\.pyi?$'
+extend-exclude = '''
+/(
+  \.eggs
+  | \.git
+  | \.venv
+  | build
+  | dist
+)/
+'''
+
+[tool.pylint]
+max-line-length = 88
+disable = [
+    "C0114", # missing-module-docstring
+    "C0116", # missing-function-docstring
+]
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true

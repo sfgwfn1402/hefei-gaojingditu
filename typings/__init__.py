@@ -1,0 +1,1 @@
+# Type stubs directory for better IDE support
