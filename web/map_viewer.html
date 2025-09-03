@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>合肥车路云高精地图数据查看器</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: "Helvetica Neue", Arial, sans-serif;
+        }
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
+            z-index: 1;
+            max-width: 350px;
+        }
+        #info h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        #info ul {
+            padding-left: 20px;
+        }
+        #info li {
+            margin-bottom: 5px;
+        }
+        .legend {
+            background: white;
+            padding: 10px;
+            border-radius: 3px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.2);
+            margin-bottom: 15px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+        .legend-color {
+            width: 20px;
+            height: 4px;
+            margin-right: 10px;
+            display: inline-block;
+        }
+        .legend-polygon {
+            height: 12px;
+            background-color: rgba(0, 100, 0, 0.3);
+            border: 1px solid #006400;
+        }
+        .legend-double {
+            position: relative;
+            height: 8px;
+        }
+        .legend-double::before,
+        .legend-double::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 2px;
+            background: #FFD700;
+        }
+        .legend-double::before {
+            top: 0;
+        }
+        .legend-double::after {
+            bottom: 0;
+        }
+        .controls {
+            margin-top: 15px;
+            padding-top: 10px;
+            border-top: 1px solid #eee;
+        }
+        .control-group {
+            margin-bottom: 10px;
+        }
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        .checkbox-group {
+            display: flex;
+            flex-wrap: wrap;
+        }
+        .checkbox-item {
+            margin-right: 15px;
+            white-space: nowrap;
+        }
+        button {
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 8px 12px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 14px;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .highlight {
+            background-color: #ffeb3b;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <div id="info">
+        <h3>合肥车路云高精地图数据</h3>
+        <p>此地图包含车道线和车道面数据，共1258个要素。</p>
+        
+        <div class="legend">
+            <h4>图例</h4>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #1E90FF;"></div>
+                <span>蓝色车道线（原白色）</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #FFD700;"></div>
+                <span>黄色车道线</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color legend-double"></div>
+                <span>双黄线</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color legend-polygon"></div>
+                <span>车道面</span>
+            </div>
+        </div>
+        
+        <div class="controls">
+            <div class="control-group">
+                <label>图层控制:</label>
+                <div class="checkbox-group">
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="osm-layer-toggle" checked>
+                        <label for="osm-layer-toggle">底图</label>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="lane-lines-toggle" checked>
+                        <label for="lane-lines-toggle">车道线</label>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="lane-polygons-toggle" checked>
+                        <label for="lane-polygons-toggle">车道面</label>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="bounds-toggle">
+                        <label for="bounds-toggle">数据边界</label>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>线类型显示:</label>
+                <div class="checkbox-group">
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="solid-lines" checked>
+                        <label for="solid-lines">实线</label>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" id="broken-lines" checked>
+                        <label for="broken-lines">虚线</label>
+                    </div>
+                </div>
+            </div>
+            
+            <button id="fit-bounds">定位到数据范围</button>
+        </div>
+        
+        <h4>数据详情</h4>
+        <ul>
+            <li>要素总数: 1258</li>
+            <li>线要素: 1257 (车道线)</li>
+            <li>面要素: 1 (车道面)</li>
+            <li>数据范围: <span class="highlight">117.129648,31.829566,117.145037,31.846805</span></li>
+        </ul>
+        
+        <h4>属性信息</h4>
+        <ul>
+            <li><strong>id</strong>: 要素唯一标识</li>
+            <li><strong>lineColor</strong>: 线颜色 (WHITE, YELLOW等)</li>
+            <li><strong>lineType</strong>: 线类型 (SOLID, BROKEN等)</li>
+        </ul>
+        
+        <p><strong>提示:</strong> 使用鼠标滚轮缩放，按住左键拖拽地图。勾选/取消勾选图层控制可以显示/隐藏对应图层。</p>
+    </div>
+
+    <script>
+        // 数据边界框
+        const dataBounds = [
+            [117.129648, 31.829566],
+            [117.145037, 31.846805]
+        ];
+        
+        // 初始化地图，设置到数据范围中心
+        const map = new maplibregl.Map({
+            container: 'map',
+            center: [117.138977, 31.833233], // 数据中心点
+            zoom: 13, // 使用保守的初始缩放级别，确保有数据覆盖
+            style: {
+                version: 8,
+                sources: {
+                    'hefei-map': {
+                        type: 'vector',
+                        tiles: ['http://localhost:8000/hefei_map.mbtiles/{z}/{x}/{y}.pbf'], // 修正为正确的端口8000
+                        minzoom: 0,
+                        maxzoom: 14
+                    },
+                    'osm': {
+                        type: 'raster',
+                        tiles: ['https://a.tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                        tileSize: 256
+                    }
+                },
+                layers: [
+                    {
+                        id: 'osm-layer',
+                        type: 'raster',
+                        source: 'osm',
+                        minzoom: 0,
+                        maxzoom: 22
+                    },
+                    {
+                        id: 'lane-lines',
+                        type: 'line',
+                        source: 'hefei-map',
+                        'source-layer': 'hefei_map', // 确保图层名称正确
+                        paint: {
+                            'line-color': [
+                                'case',
+                                ['==', ['get', 'lineColor'], 'YELLOW'],
+                                '#FFD700', // 黄色车道线
+                                ['==', ['get', 'lineColor'], 'YELLOW WHITE'],
+                                '#FFD700', // 黄白线（处理为黄色）
+                                '#1E90FF'  // 白色车道线改为深天蓝色，更易识别
+                            ],
+                            'line-width': 2
+                        }
+                    },
+                    {
+                        id: 'lane-polygons',
+                        type: 'fill',
+                        source: 'hefei-map',
+                        'source-layer': 'hefei_map', // 确保图层名称正确
+                        paint: {
+                            'fill-color': 'rgba(0, 100, 0, 0.3)',
+                            'fill-outline-color': '#006400'
+                        }
+                    }
+                ]
+            }
+        });
+
+        // 添加导航控件
+        map.addControl(new maplibregl.NavigationControl(), 'top-left');
+        
+        // 添加全屏控件
+        map.addControl(new maplibregl.FullscreenControl(), 'top-right');
+        
+        // 添加缩放控件
+        map.addControl(new maplibregl.ScaleControl());
+        
+        // 添加地理定位控件
+        map.addControl(new maplibregl.GeolocateControl({
+            positionOptions: {
+                enableHighAccuracy: true
+            },
+            trackUserLocation: true
+        }), 'top-right');
+
+        // 当地图加载完成时的处理
+        map.on('load', function () {
+            console.log('地图加载完成');
+            
+            // 添加数据边界框图层
+            map.addSource('data-bounds', {
+                'type': 'geojson',
+                'data': {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Polygon',
+                        'coordinates': [[
+                            dataBounds[0],
+                            [dataBounds[0][0], dataBounds[1][1]],
+                            dataBounds[1],
+                            [dataBounds[1][0], dataBounds[0][1]],
+                            dataBounds[0]
+                        ]]
+                    }
+                }
+            });
+            
+            map.addLayer({
+                'id': 'bounds-layer',
+                'type': 'line',
+                'source': 'data-bounds',
+                'layout': {
+                    'visibility': 'none'
+                },
+                'paint': {
+                    'line-color': '#ff0000',
+                    'line-width': 2,
+                    'line-dasharray': [2, 2]
+                }
+            });
+            
+            // 地图加载完成后适配到高精地图数据范围
+            console.log('自动适配到高精地图数据范围');
+            setTimeout(() => {
+                map.fitBounds(dataBounds, {
+                    padding: 100,
+                    animate: true,
+                    duration: 2000,
+                    maxZoom: 15 // 限制最大缩放级别，确保数据存在
+                });
+            }, 500);
+        });
+
+        // 添加错误处理
+        map.on('error', function (e) {
+            console.error('地图加载错误:', e);
+            alert('地图加载失败，请检查控制台错误信息或确认服务是否正常运行。');
+        });
+        
+        // 图层控制
+        document.getElementById('osm-layer-toggle').addEventListener('change', function(e) {
+            map.setLayoutProperty('osm-layer', 'visibility', e.target.checked ? 'visible' : 'none');
+        });
+        
+        document.getElementById('lane-lines-toggle').addEventListener('change', function(e) {
+            map.setLayoutProperty('lane-lines', 'visibility', e.target.checked ? 'visible' : 'none');
+        });
+        
+        document.getElementById('lane-polygons-toggle').addEventListener('change', function(e) {
+            map.setLayoutProperty('lane-polygons', 'visibility', e.target.checked ? 'visible' : 'none');
+        });
+        
+        document.getElementById('bounds-toggle').addEventListener('change', function(e) {
+            map.setLayoutProperty('bounds-layer', 'visibility', e.target.checked ? 'visible' : 'none');
+        });
+        
+        // 定位到数据范围
+        document.getElementById('fit-bounds').addEventListener('click', function() {
+            map.fitBounds(dataBounds, {
+                padding: 50,
+                animate: true
+            });
+        });
+    </script>
+</body>
+</html>

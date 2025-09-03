@@ -1,0 +1,2 @@
+tippecanoe>=2.0
+python>=3.8

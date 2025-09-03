@@ -1,0 +1,36 @@
+{
+  "name": "hefei-gaojingditu",
+  "version": "1.0.0",
+  "description": "合肥高精地图数据可视化系统",
+  "main": "scripts/serve_map.py",
+  "scripts": {
+    "start": "./start.sh",
+    "dev": "python3 scripts/serve_map.py",
+    "process-data": "./process-data.sh",
+    "merge-data": "python3 scripts/merge_json_to_mbtiles.py",
+    "generate-tiles": "./scripts/convert_to_mbtiles.sh",
+    "setup": "chmod +x *.sh scripts/*.sh",
+    "clean": "rm -rf data/processed/* temp/",
+    "test": "curl -f http://localhost:8000/web/view_map.html",
+    "check-data": "ls -la data/raw/ && ls -la data/processed/",
+    "backup": "tar -czf backup-$(date +%Y%m%d).tar.gz data/ web/ scripts/"
+  },
+  "keywords": [
+    "地图可视化", 
+    "高精地图", 
+    "MapLibre GL JS", 
+    "瓦片地图",
+    "合肥"
+  ],
+  "author": "wanji",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "."
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "engines": {
+    "python": ">=3.8"
+  }
+}
