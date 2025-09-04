@@ -12,11 +12,11 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 echo "步骤1: 处理原始JSON数据..."
 
 # 检查原始数据文件
-if [ ! -f "data/raw/车道线.json" ] || [ ! -f "data/raw/车道面.json" ]; then
+if [ ! -f "data/raw/hd_cdx.json" ] || [ ! -f "data/raw/hd_cdm.json" ]; then
     echo "错误: 找不到原始数据文件"
     echo "请确保以下文件存在:"
-    echo "  - data/raw/车道线.json"
-    echo "  - data/raw/车道面.json"
+    echo "  - data/raw/hd_cdx.json"
+    echo "  - data/raw/hd_cdm.json"
     exit 1
 fi
 

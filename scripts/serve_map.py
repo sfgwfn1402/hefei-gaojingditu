@@ -51,17 +51,25 @@ class CustomHandler(http.server.SimpleHTTPRequestHandler):
     # 新增：处理MBTiles瓦片请求
     def do_GET(self) -> None:
         """处理GET请求，特别处理MBTiles瓦片请求"""
-        # 检查是否为MBTiles瓦片请求
-        if "/hefei_map.mbtiles/" in self.path and self.path.endswith(".pbf"):
+        # 检查是否为MBTiles瓦片请求（支持多种文件名）
+        mbtiles_patterns = ["/hefei_map.mbtiles/", "/hefi_map.mbtiles/"]
+        is_mbtiles_request = any(
+            pattern in self.path for pattern in mbtiles_patterns
+        ) and self.path.endswith(".pbf")
+
+        if is_mbtiles_request:
             try:
-                # 解析路径：/hefei_map.mbtiles/{z}/{x}/{y}.pbf
-                # 注意：这里 path_parts[1] 是 'hefei_map.mbtiles'，所以 z/x/y 从 path_parts[2] 开始
+                # 解析路径：/{mbtiles_file}/{z}/{x}/{y}.pbf
+                # 支持多种MBTiles文件名
                 path_parts = self.path.split("/")
                 if len(path_parts) < 5:
                     self.send_error(400, "Invalid path format")
                     return
 
-                # 提取 z, x, y
+                # 提取MBTiles文件名和坐标
+                mbtiles_filename = path_parts[
+                    1
+                ]  # 例如 'hefei_map.mbtiles' 或 'hefi_map.mbtiles'
                 z_str, x_str, y_pbf = path_parts[2], path_parts[3], path_parts[4]
                 y_str = y_pbf.split(".")[0]  # 去掉 .pbf 后缀
 
@@ -75,17 +83,26 @@ class CustomHandler(http.server.SimpleHTTPRequestHandler):
                 # TMS 坐标转换：Mapbox 使用 TMS（Tile Matrix Set）坐标系
                 tms_y = (2**z - 1) - y
 
-                # 验证坐标范围
-                if z < 0 or z > 16 or x < 0 or y < 0:
+                # 验证坐标范围（支持高精度瓦片15-23级）
+                if z < 0 or z > 23 or x < 0 or y < 0:
                     self.send_error(400, "Invalid tile coordinates")
                     return
 
-                # 连接数据库
-                mbtiles_path = os.path.join(
-                    current_dir, "data", "processed", "hefei_map.mbtiles"
-                )
-                if not os.path.exists(mbtiles_path):
-                    print(f"MBTiles file not found: {mbtiles_path}")
+                # 连接数据库（优先使用hefi_map.mbtiles，回退到hefei_map.mbtiles）
+                possible_paths = [
+                    os.path.join(current_dir, "data", "processed", "hefi_map.mbtiles"),
+                    os.path.join(current_dir, "data", "processed", "hefei_map.mbtiles"),
+                    os.path.join(current_dir, mbtiles_filename),  # 直接在根目录查找
+                ]
+
+                mbtiles_path = None
+                for path in possible_paths:
+                    if os.path.exists(path):
+                        mbtiles_path = path
+                        break
+
+                if not mbtiles_path:
+                    print(f"MBTiles file not found. Searched paths: {possible_paths}")
                     self.send_error(404, "MBTiles file not found")
                     return
 
@@ -127,14 +144,29 @@ def main() -> None:
     print(f"工作目录: {current_dir}")
 
     # 检查必要的文件是否存在
-    required_files = [
+    # 检查MBTiles文件（优先hefi_map.mbtiles）
+    mbtiles_found = False
+    mbtiles_candidates = [
+        os.path.join("data", "processed", "hefi_map.mbtiles"),
         os.path.join("data", "processed", "hefei_map.mbtiles"),
-        os.path.join("web", "view_map.html"),
     ]
-    for file_rel_path in required_files:
+
+    for mbtiles_path in mbtiles_candidates:
+        full_path = os.path.join(current_dir, mbtiles_path)
+        if os.path.exists(full_path):
+            print(f"✅ 找到MBTiles文件: {mbtiles_path}")
+            mbtiles_found = True
+            break
+
+    if not mbtiles_found:
+        print(f"⚠️  警告: 未找到MBTiles文件，查找路径: {mbtiles_candidates}")
+
+    # 检查其他必要文件
+    other_files = [os.path.join("web", "view_map.html")]
+    for file_rel_path in other_files:
         file_path = os.path.join(current_dir, file_rel_path)
         if not os.path.exists(file_path):
-            print(f"警告: 文件 {file_rel_path} 不存在")
+            print(f"⚠️  警告: 文件 {file_rel_path} 不存在")
 
     try:
         with socketserver.TCPServer(("", PORT), CustomHandler) as httpd:

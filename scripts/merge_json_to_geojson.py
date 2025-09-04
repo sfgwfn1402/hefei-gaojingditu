@@ -3,10 +3,10 @@
 
 """
 合肥车路云项目 - JSON数据合并脚本
-将多个JSON文件（车道面.json、车道线.json）合并为单个GeoJSON文件
+将多个JSON文件（hd_cdm.json、hd_cdx.json）合并为单个GeoJSON文件
 
 数据处理流程：
-JSON源数据(车道面.json/车道线.json) -> merge_json_to_geojson.py(数据合并)
+JSON源数据(hd_cdm.json/hd_cdx.json) -> merge_json_to_geojson.py(数据合并)
 -> convert_to_mbtiles.sh(tippecanoe瓦片生成) -> 前端展示
 
 功能说明：
@@ -257,8 +257,8 @@ def main() -> None:
     if not geojson_list:
         print("❌ 未找到有效的JSON文件")
         print("💡 请确保以下文件存在:")
-        print(f"   - {input_directory}/车道面.json")
-        print(f"   - {input_directory}/车道线.json")
+        print(f"   - {input_directory}/hd_cdm.json")
+        print(f"   - {input_directory}/hd_cdx.json")
         return
 
     # 合并GeoJSON数据

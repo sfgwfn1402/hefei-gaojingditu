@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <title>合肥车路云高精地图数据查看器</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <script src="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
-    <link href="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet">
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet">
     <style>
         body {
             margin: 0;
@@ -122,6 +122,18 @@
             padding: 2px 4px;
             border-radius: 3px;
         }
+        .success {
+            color: #155724;
+            font-weight: bold;
+        }
+        .warning {
+            color: #856404;
+            font-weight: bold;
+        }
+        .error {
+            color: #721c24;
+            font-weight: bold;
+        }
     </style>
 </head>
 <body>
@@ -147,6 +159,14 @@
             <div class="legend-item">
                 <div class="legend-color legend-polygon"></div>
                 <span>车道面</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: linear-gradient(to right, #666 40%, transparent 40%, transparent 60%, #666 60%); height: 2px;"></div>
+                <span>虚线类型 (BROKEN, DOUBLE BROKEN)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #666; height: 2px;"></div>
+                <span>实线类型 (SOLID)</span>
             </div>
         </div>
         
@@ -195,7 +215,14 @@
             <li>要素总数: 1258</li>
             <li>线要素: 1257 (车道线)</li>
             <li>面要素: 1 (车道面)</li>
-            <li>数据范围: <span class="highlight">117.129648,31.829566,117.145037,31.846805</span></li>
+            <li>数据范围: <span class="highlight">117.129643,31.829564,117.145039,31.846806</span></li>
+        </ul>
+        
+        <h4>实时状态</h4>
+        <ul>
+            <li><strong>缩放级别:</strong> <span id="current-zoom">-</span></li>
+            <li><strong>数据状态:</strong> <span id="data-status-text">初始化中...</span></li>
+            <li><strong>高精数据:</strong> <span id="hd-data-range">15-23级可用</span></li>
         </ul>
         
         <h4>属性信息</h4>
@@ -209,25 +236,27 @@
     </div>
 
     <script>
-        // 数据边界框
+        // 从MBTiles元数据中获取的实际数据边界框
         const dataBounds = [
-            [117.129648, 31.829566],
-            [117.145037, 31.846805]
+            [117.129643, 31.829564],
+            [117.145039, 31.846806]
         ];
         
         // 初始化地图，设置到数据范围中心
         const map = new maplibregl.Map({
             container: 'map',
-            center: [117.138977, 31.833233], // 数据中心点
-            zoom: 13, // 使用保守的初始缩放级别，确保有数据覆盖
+            center: [117.135565, 31.837115], // 数据中心点
+            zoom: 16, // 提高初始缩放级别以显示更多细节
+            minZoom: 14, // 设置最小缩放级别，防止缩小到没有高精数据的级别
+            maxZoom: 23, // 设置最大缩放级别与数据一致
             style: {
                 version: 8,
                 sources: {
                     'hefei-map': {
                         type: 'vector',
-                        tiles: ['http://localhost:8000/hefei_map.mbtiles/{z}/{x}/{y}.pbf'], // 修正为正确的端口8000
-                        minzoom: 0,
-                        maxzoom: 14
+                        tiles: ['http://localhost:8000/hefi_map.mbtiles/{z}/{x}/{y}.pbf'], // 使用公司标准瓦片文件
+                        minzoom: 15,
+                        maxzoom: 23
                     },
                     'osm': {
                         type: 'raster',
@@ -247,24 +276,31 @@
                         id: 'lane-lines',
                         type: 'line',
                         source: 'hefei-map',
-                        'source-layer': 'hefei_map', // 确保图层名称正确
+                        'source-layer': 'hd_cdx',
                         paint: {
                             'line-color': [
                                 'case',
                                 ['==', ['get', 'lineColor'], 'YELLOW'],
-                                '#FFD700', // 黄色车道线
+                                '#FFD700',
                                 ['==', ['get', 'lineColor'], 'YELLOW WHITE'],
-                                '#FFD700', // 黄白线（处理为黄色）
-                                '#1E90FF'  // 白色车道线改为深天蓝色，更易识别
+                                '#FFD700',
+                                '#1E90FF'
                             ],
-                            'line-width': 2
+                            'line-width': [
+                                'interpolate',
+                                ['linear'],
+                                ['zoom'],
+                                15, 1,
+                                20, 3,
+                                23, 6
+                            ]
                         }
                     },
                     {
                         id: 'lane-polygons',
                         type: 'fill',
                         source: 'hefei-map',
-                        'source-layer': 'hefei_map', // 确保图层名称正确
+                        'source-layer': 'hd_cdm', // 使用新的图层名称
                         paint: {
                             'fill-color': 'rgba(0, 100, 0, 0.3)',
                             'fill-outline-color': '#006400'
@@ -294,6 +330,15 @@
         // 当地图加载完成时的处理
         map.on('load', function () {
             console.log('地图加载完成');
+            console.log('当前缩放级别:', map.getZoom());
+            console.log('当前中心点:', map.getCenter());
+            
+            // 添加数据加载状态监听
+            map.on('data', function(e) {
+                if (e.sourceId === 'hefei-map') {
+                    console.log('高精地图数据事件:', e.type, '数据类型:', e.dataType);
+                }
+            });
             
             // 添加数据边界框图层
             map.addSource('data-bounds', {
@@ -329,16 +374,59 @@
             
             // 地图加载完成后适配到高精地图数据范围
             console.log('自动适配到高精地图数据范围');
+            
+            // 初始化状态显示
+            updateZoomStatus(map.getZoom());
+            
             setTimeout(() => {
                 map.fitBounds(dataBounds, {
                     padding: 100,
                     animate: true,
                     duration: 2000,
-                    maxZoom: 15 // 限制最大缩放级别，确保数据存在
+                    maxZoom: 18 // 适度提高最大缩放级别，显示高精度细节
                 });
             }, 500);
         });
 
+        // 添加缩放级别监听和用户反馈
+        map.on('zoomend', function() {
+            const currentZoom = map.getZoom();
+            console.log(`当前缩放级别: ${currentZoom.toFixed(2)}`);
+            
+            // 更新状态显示
+            updateZoomStatus(currentZoom);
+        });
+        
+        // 缩放状态更新函数
+        function updateZoomStatus(zoom) {
+            // 更新缩放级别显示
+            document.getElementById('current-zoom').textContent = zoom.toFixed(2);
+            
+            // 更新数据状态显示
+            const statusElement = document.getElementById('data-status-text');
+            let statusMessage = '';
+            let statusClass = '';
+            
+            if (zoom < 15) {
+                statusMessage = '⚠️  缩放级别过低，高精数据不可见';
+                statusClass = 'warning';
+                console.log('⚠️  缩放级别过低，高精数据不可见 (需要15级以上)');
+            } else if (zoom >= 15 && zoom <= 16) {
+                statusMessage = '✅ 高精数据可见 (基础精度)';
+                statusClass = 'success';
+            } else if (zoom >= 17 && zoom <= 20) {
+                statusMessage = '✅ 高精数据可见 (高精度)';
+                statusClass = 'success';
+            } else {
+                statusMessage = '✅ 高精数据可见 (最高精度)';
+                statusClass = 'success';
+            }
+            
+            statusElement.textContent = statusMessage;
+            statusElement.className = statusClass;
+            console.log(statusMessage);
+        }
+        
         // 添加错误处理
         map.on('error', function (e) {
             console.error('地图加载错误:', e);
@@ -361,6 +449,48 @@
         document.getElementById('bounds-toggle').addEventListener('change', function(e) {
             map.setLayoutProperty('bounds-layer', 'visibility', e.target.checked ? 'visible' : 'none');
         });
+        
+        // 线类型控制（实线和虚线）
+        document.getElementById('solid-lines').addEventListener('change', function(e) {
+            updateLineTypeFilter();
+        });
+        
+        document.getElementById('broken-lines').addEventListener('change', function(e) {
+            updateLineTypeFilter();
+        });
+        
+        // 更新线类型过滤器
+        function updateLineTypeFilter() {
+            const solidChecked = document.getElementById('solid-lines').checked;
+            const brokenChecked = document.getElementById('broken-lines').checked;
+            
+            if (!solidChecked && !brokenChecked) {
+                // 如果两个都没选中，隐藏所有线
+                map.setLayoutProperty('lane-lines', 'visibility', 'none');
+                return;
+            } else {
+                // 显示图层
+                map.setLayoutProperty('lane-lines', 'visibility', 'visible');
+            }
+            
+            if (solidChecked && brokenChecked) {
+                // 如果两个都选中，显示所有线
+                map.setFilter('lane-lines', null);
+            } else if (solidChecked) {
+                // 只显示实线
+                map.setFilter('lane-lines', ['==', ['get', 'lineType'], 'SOLID']);
+            } else if (brokenChecked) {
+                // 只显示虚线（包括各种虚线类型）
+                map.setFilter('lane-lines', [
+                    'any',
+                    ['==', ['get', 'lineType'], 'BROKEN'],
+                    ['==', ['get', 'lineType'], 'DOUBLE BROKEN'],
+                    ['==', ['get', 'lineType'], 'BROKEN SOLID']
+                ]);
+            }
+            
+            console.log(`线类型过滤: 实线=${solidChecked}, 虚线=${brokenChecked}`);
+        }
         
         // 定位到数据范围
         document.getElementById('fit-bounds').addEventListener('click', function() {

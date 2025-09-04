@@ -8,20 +8,42 @@
     <style>
         body { margin: 0; padding: 0; }
         #map { width: 100%; height: 100vh; }
+        #zoom-indicator {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255,255,255,0.95);
+            padding: 8px 12px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 1000;
+            transition: all 0.3s ease;
+        }
+        .zoom-ok { border-left: 4px solid #28a745; color: #155724; }
+        .zoom-warning { border-left: 4px solid #ffc107; color: #856404; }
+        .zoom-error { border-left: 4px solid #dc3545; color: #721c24; }
     </style>
 </head>
 <body>
     <div id="map"></div>
+    <div id="zoom-indicator" class="zoom-ok">
+        🗺️ 缩放级别: <span id="zoom-level">-</span> | 高精数据: <span id="hd-status">检测中...</span>
+    </div>
     <script>
-        // 数据边界框
+        // 从MBTiles元数据中获取的实际数据边界框
         const dataBounds = [
-            [117.129648, 31.829566], // 西南角
-            [117.145037, 31.846805]  // 东北角
+            [117.129643, 31.829564], // 西南角
+            [117.145039, 31.846806]  // 东北角
         ];
         
         // 使用 MapLibre GL JS，不需要访问令牌
         const map = new maplibregl.Map({
             container: 'map',
+            minZoom: 14, // 设置最小缩放级别，防止缩小到没有高精数据的级别
+            maxZoom: 23, // 设置最大缩放级别与数据一致
             style: {
                 version: 8,
                 sources: {
@@ -35,9 +57,9 @@
                     },
                     'hefei-tiles': {
                         type: 'vector',
-                        tiles: ['http://localhost:8000/hefei_map.mbtiles/{z}/{x}/{y}.pbf'],
-                        maxzoom: 16,
-                        minzoom: 0
+                        tiles: ['http://localhost:8000/hefi_map.mbtiles/{z}/{x}/{y}.pbf'], // 使用公司标准瓦片文件
+                        maxzoom: 23,
+                        minzoom: 15
                     }
                 },
                 layers: [
@@ -47,10 +69,20 @@
                         source: 'osm'
                     },
                     {
-                        id: 'hefei-map-layer',
+                        id: 'lane-polygons',
+                        type: 'fill',
+                        source: 'hefei-tiles',
+                        'source-layer': 'hd_cdm', // 使用新的图层名称
+                        paint: {
+                            'fill-color': 'rgba(0, 150, 0, 0.2)', // 半透明绿色
+                            'fill-outline-color': '#006400' // 深绿色边框
+                        }
+                    },
+                    {
+                        id: 'lane-lines',
                         type: 'line',
                         source: 'hefei-tiles',
-                        'source-layer': 'hefei_map',
+                        'source-layer': 'hd_cdx', // 使用新的图层名称
                         paint: {
                             'line-color': [
                                 'case',
@@ -64,30 +96,75 @@
                                 'interpolate',
                                 ['linear'],
                                 ['zoom'],
-                                10, 1,
-                                16, 3
+                                15, 1,
+                                20, 4,
+                                23, 8
                             ]
                         }
                     }
                 ]
             },
-            center: [117.138977, 31.833233], // 使用MBTiles元数据中的中心点
-            zoom: 13 // 使用保守的初始缩放级别，确保有数据覆盖
+            center: [117.135565, 31.837115], // 使用MBTiles元数据中的中心点
+            zoom: 16 // 提高初始缩放级别以显示更多细节
         });
 
         // 地图加载完成后适配到数据范围
         map.on('load', function() {
             console.log('地图加载完成，适配到高精地图数据范围');
-            // 适配到数据范围，但限制最大缩放级别为15级
+            console.log('当前缩放级别:', map.getZoom());
+            console.log('当前中心点:', map.getCenter());
+            
+            // 添加数据加载状态监听
+            map.on('data', function(e) {
+                if (e.sourceId === 'hefei-tiles') {
+                    console.log('高精地图数据事件:', e.type);
+                }
+            });
+            
+            // 初始化缩放指示器
+            updateZoomIndicator(map.getZoom());
+            
+            // 适配到数据范围，但限制最大缩放级别为17级
             setTimeout(() => {
                 map.fitBounds(dataBounds, {
                     padding: 50,
                     animate: true,
                     duration: 2000,
-                    maxZoom: 15 // 限制最大缩放级别，确保数据存在
+                    maxZoom: 17 // 适度提高最大缩放级别
                 });
             }, 1000);
         });
+        
+        // 添加缩放级别监听，提供用户反馈
+        map.on('zoomend', function() {
+            const currentZoom = map.getZoom();
+            updateZoomIndicator(currentZoom);
+        });
+        
+        map.on('moveend', function() {
+            updateZoomIndicator(map.getZoom());
+        });
+        
+        // 更新缩放指示器
+        function updateZoomIndicator(zoom) {
+            const zoomElement = document.getElementById('zoom-level');
+            const statusElement = document.getElementById('hd-status');
+            const indicator = document.getElementById('zoom-indicator');
+            
+            zoomElement.textContent = zoom.toFixed(1);
+            
+            if (zoom < 15) {
+                statusElement.textContent = '不可见 (需要15级+)';
+                indicator.className = 'zoom-error';
+                console.log('⚠️  当前缩放级别低于15级，高精地图数据不可见');
+            } else if (zoom >= 15 && zoom < 17) {
+                statusElement.textContent = '可见 (基础精度)';
+                indicator.className = 'zoom-warning';
+            } else {
+                statusElement.textContent = '可见 (高精度)';
+                indicator.className = 'zoom-ok';
+            }
+        }
         
         // 添加错误处理
         map.on('error', function(e) {

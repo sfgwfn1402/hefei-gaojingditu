@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>高精地图诊断测试页面</title>
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+    <style>
+        body { margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+        #info {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(255,255,255,0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            max-width: 350px;
+            z-index: 1000;
+            font-size: 12px;
+        }
+        .status {
+            margin: 5px 0;
+            padding: 8px;
+            border-radius: 4px;
+            border-left: 4px solid;
+        }
+        .success { background-color: #d4edda; border-color: #28a745; color: #155724; }
+        .error { background-color: #f8d7da; border-color: #dc3545; color: #721c24; }
+        .warning { background-color: #fff3cd; border-color: #ffc107; color: #856404; }
+        .info { background-color: #d1ecf1; border-color: #17a2b8; color: #0c5460; }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            margin: 3px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        button:hover { background-color: #0056b3; }
+        .metrics {
+            font-family: monospace;
+            background: #f8f9fa;
+            padding: 8px;
+            border-radius: 4px;
+            margin: 8px 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <div id="info">
+        <h3>🗺️ 高精地图诊断面板</h3>
+        
+        <div id="status-container">
+            <div id="map-status" class="status warning">🔄 地图初始化中...</div>
+            <div id="tiles-status" class="status warning">🔄 瓦片服务检测中...</div>
+            <div id="data-status" class="status warning">🔄 数据源验证中...</div>
+        </div>
+        
+        <div class="metrics">
+            <div><strong>缩放级别:</strong> <span id="zoom-level">-</span></div>
+            <div><strong>中心坐标:</strong> <span id="center-coords">-</span></div>
+            <div><strong>瓦片请求:</strong> <span id="tile-requests">0</span></div>
+            <div><strong>成功加载:</strong> <span id="tiles-loaded">0</span></div>
+        </div>
+        
+        <div style="margin-top: 10px;">
+            <button onclick="testZoomLevels()">🔍 测试缩放级别</button>
+            <button onclick="fitToData()">📍 适配数据范围</button>
+            <button onclick="testTileRequests()">🧪 测试瓦片请求</button>
+            <button onclick="showLayerInfo()">📋 显示图层信息</button>
+        </div>
+        
+        <div id="console-output" style="max-height: 200px; overflow-y: auto; margin-top: 10px; font-size: 10px; background: #f8f9fa; padding: 8px; border-radius: 4px;">
+            <strong>调试日志:</strong><br>
+        </div>
+    </div>
+
+    <script>
+        // 从MBTiles元数据中获取的实际数据边界框
+        const dataBounds = [
+            [117.129643, 31.829564], // 西南角
+            [117.145039, 31.846806]  // 东北角
+        ];
+        
+        let tileRequestCount = 0;
+        let tilesLoadedCount = 0;
+        let diagnostics = [];
+        
+        function log(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = `[${timestamp}] ${message}`;
+            diagnostics.push(logEntry);
+            console.log(logEntry);
+            
+            const consoleOutput = document.getElementById('console-output');
+            consoleOutput.innerHTML += logEntry + '<br>';
+            consoleOutput.scrollTop = consoleOutput.scrollHeight;
+        }
+        
+        // 初始化地图
+        const map = new maplibregl.Map({
+            container: 'map',
+            center: [117.135565, 31.837115],
+            zoom: 16,
+            style: {
+                version: 8,
+                sources: {
+                    'osm': {
+                        type: 'raster',
+                        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                        tileSize: 256,
+                        attribution: '© OpenStreetMap contributors'
+                    },
+                    'hefei-tiles': {
+                        type: 'vector',
+                        tiles: ['http://localhost:8000/hefi_map.mbtiles/{z}/{x}/{y}.pbf'],
+                        maxzoom: 23,
+                        minzoom: 15
+                    }
+                },
+                layers: [
+                    {
+                        id: 'osm-layer',
+                        type: 'raster',
+                        source: 'osm'
+                    },
+                    {
+                        id: 'lane-polygons',
+                        type: 'fill',
+                        source: 'hefei-tiles',
+                        'source-layer': 'hd_cdm',
+                        paint: {
+                            'fill-color': 'rgba(0, 150, 0, 0.4)',
+                            'fill-outline-color': '#006400'
+                        }
+                    },
+                    {
+                        id: 'lane-lines',
+                        type: 'line',
+                        source: 'hefei-tiles',
+                        'source-layer': 'hd_cdx',
+                        paint: {
+                            'line-color': [
+                                'case',
+                                ['==', ['get', 'lineColor'], 'YELLOW'],
+                                '#FFD700',
+                                ['==', ['get', 'lineColor'], 'YELLOW WHITE'],
+                                '#FFD700',
+                                '#1E90FF'
+                            ],
+                            'line-width': [
+                                'interpolate',
+                                ['linear'],
+                                ['zoom'],
+                                15, 2,
+                                20, 6,
+                                23, 10
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+
+        // 添加导航控件
+        map.addControl(new maplibregl.NavigationControl(), 'top-left');
+        
+        // 状态更新函数
+        function updateStatus(elementId, message, type) {
+            const element = document.getElementById(elementId);
+            element.innerHTML = message;
+            element.className = `status ${type}`;
+        }
+        
+        function updateMetrics() {
+            document.getElementById('zoom-level').textContent = map.getZoom().toFixed(2);
+            const center = map.getCenter();
+            document.getElementById('center-coords').textContent = 
+                `${center.lng.toFixed(6)}, ${center.lat.toFixed(6)}`;
+            document.getElementById('tile-requests').textContent = tileRequestCount;
+            document.getElementById('tiles-loaded').textContent = tilesLoadedCount;
+        }
+        
+        // 监听网络请求（瓦片计数）
+        const originalFetch = window.fetch;
+        window.fetch = function(...args) {
+            if (args[0] && args[0].includes('.pbf')) {
+                tileRequestCount++;
+                updateMetrics();
+                log(`瓦片请求: ${args[0]}`);
+            }
+            return originalFetch.apply(this, args).then(response => {
+                if (args[0] && args[0].includes('.pbf') && response.ok) {
+                    tilesLoadedCount++;
+                    updateMetrics();
+                }
+                return response;
+            });
+        };
+        
+        // 地图事件监听
+        map.on('load', function() {
+            log('地图加载完成');
+            updateStatus('map-status', '✅ 地图加载成功', 'success');
+            updateMetrics();
+            
+            // 检查图层是否正确加载
+            const layers = map.getStyle().layers;
+            const vectorLayers = layers.filter(l => l.source === 'hefei-tiles');
+            log(`检测到${vectorLayers.length}个高精地图图层`);
+        });
+        
+        map.on('moveend', updateMetrics);
+        map.on('zoomend', updateMetrics);
+        
+        map.on('data', function(e) {
+            if (e.sourceId === 'hefei-tiles') {
+                log(`数据事件: ${e.type} - ${e.dataType || 'unknown'}`);
+                if (e.dataType === 'source' && e.isSourceLoaded) {
+                    updateStatus('data-status', '✅ 数据源加载成功', 'success');
+                }
+            }
+        });
+        
+        map.on('error', function(e) {
+            log(`地图错误: ${e.error || e.message || 'Unknown error'}`);
+            updateStatus('map-status', '❌ 地图加载错误', 'error');
+        });
+        
+        // 测试函数
+        function testZoomLevels() {
+            log('开始测试缩放级别...');
+            const levels = [15, 16, 17, 18, 19, 20];
+            let i = 0;
+            
+            function nextLevel() {
+                if (i < levels.length) {
+                    map.setZoom(levels[i]);
+                    log(`设置缩放级别为: ${levels[i]}`);
+                    i++;
+                    setTimeout(nextLevel, 2500);
+                } else {
+                    log('缩放级别测试完成');
+                }
+            }
+            nextLevel();
+        }
+        
+        function fitToData() {
+            log('适配到数据边界范围');
+            map.fitBounds(dataBounds, {
+                padding: 50,
+                animate: true,
+                duration: 1500,
+                maxZoom: 18
+            });
+        }
+        
+        function testTileRequests() {
+            log('开始瓦片请求测试...');
+            const testCoords = [
+                [117.135565, 31.837115], // 中心点
+                [117.130000, 31.830000], // 西南
+                [117.140000, 31.845000]  // 东北
+            ];
+            
+            let i = 0;
+            function nextCoord() {
+                if (i < testCoords.length) {
+                    map.setCenter(testCoords[i]);
+                    log(`移动到坐标: ${testCoords[i][0]}, ${testCoords[i][1]}`);
+                    i++;
+                    setTimeout(nextCoord, 2000);
+                } else {
+                    log('瓦片请求测试完成');
+                }
+            }
+            nextCoord();
+        }
+        
+        function showLayerInfo() {
+            const style = map.getStyle();
+            const sources = Object.keys(style.sources);
+            const layers = style.layers.map(l => `${l.id} (${l.type})`);
+            
+            log('=== 地图源信息 ===');
+            sources.forEach(source => log(`源: ${source}`));
+            log('=== 地图图层信息 ===');
+            layers.forEach(layer => log(`图层: ${layer}`));
+            
+            alert(`地图源: ${sources.join(', ')}\\n图层: ${layers.join(', ')}`);
+        }
+        
+        // 初始化检查
+        setTimeout(() => {
+            fitToData();
+            
+            // 5秒后检查瓦片加载状态
+            setTimeout(() => {
+                if (tileRequestCount > 0) {
+                    updateStatus('tiles-status', `✅ 瓦片服务正常 (${tileRequestCount}个请求)`, 'success');
+                } else {
+                    updateStatus('tiles-status', '❌ 未检测到瓦片请求', 'error');
+                }
+                
+                if (tilesLoadedCount > 0) {
+                    log(`成功加载${tilesLoadedCount}个瓦片`);
+                } else {
+                    log('警告: 没有瓦片成功加载');
+                }
+            }, 5000);
+        }, 1000);
+        
+        log('诊断系统初始化完成');
+    </script>
+</body>
+</html>
